@@ -1,6 +1,16 @@
 import { Auth0Provider, useAuth0 } from "@auth0/auth0-react";
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
+import { logApi } from "../api/http";
 import { fetchUserRole } from "../api/client";
+import {
+  getAccessToken,
+  getJwksUrl,
+  getNextRenewalDelayMs,
+  JWT_REFRESH_MARGIN_SECONDS,
+  normalizeTokenError,
+  registerTokenProvider,
+  secondsUntilExpiry
+} from "./tokenManager";
 
 export type AppRole = "superadmin" | "supervisor" | "ingesta" | "contador";
 
@@ -18,16 +28,28 @@ export interface AppAuthState {
   isAuthenticated: boolean;
   user: AppUser | null;
   error: string | null;
+  /** Aviso recuperable de renovación de token; nunca implica cierre de sesión automático. */
+  sessionNotice: string | null;
   login: () => void;
   signup: () => void;
   logout: () => void;
   enterPreviewMode: () => void;
+  retrySession: () => void;
 }
 
 const AUTH0_DOMAIN = (import.meta.env.VITE_AUTH0_DOMAIN ?? "").trim();
 const AUTH0_CLIENT_ID = (import.meta.env.VITE_AUTH0_CLIENT_ID ?? "").trim();
 const AUTH0_AUDIENCE = (import.meta.env.VITE_AUTH0_AUDIENCE ?? "").trim();
 const IS_AUTH0_CONFIGURED = Boolean(AUTH0_DOMAIN && AUTH0_CLIENT_ID);
+
+if (IS_AUTH0_CONFIGURED && !AUTH0_AUDIENCE) {
+  logApi(
+    "auth",
+    "warn",
+    "VITE_AUTH0_AUDIENCE no configurada: Auth0 emitirá un token opaco. Configúrala para JWT RS256 y validación JWKS con auto-refresh en el backend.",
+    { jwks: getJwksUrl() }
+  );
+}
 
 function parseEmailList(raw: string | undefined): Set<string> {
   return new Set(
@@ -88,8 +110,102 @@ function resolveUserRole(email: string, rawUser: Record<string, unknown>): AppRo
 const AppAuthContext = createContext<AppAuthState | null>(null);
 
 function Auth0ConnectedBridge({ children }: { children: ReactNode }) {
-  const { isLoading, isAuthenticated, user, error, loginWithRedirect, logout } = useAuth0();
+  const { isLoading, isAuthenticated, user, error, loginWithRedirect, logout, getAccessTokenSilently } = useAuth0();
   const [dbRole, setDbRole] = useState<AppRole | null>(null);
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
+
+  // Registra el proveedor de tokens usado por el cliente API (refresh silencioso + dedupe).
+  useEffect(() => {
+    if (!isAuthenticated) {
+      registerTokenProvider(null);
+      setSessionNotice(null);
+      return;
+    }
+    registerTokenProvider({
+      getToken: async ({ forceRefresh } = {}) => {
+        const token = await getAccessTokenSilently({
+          cacheMode: forceRefresh ? "off" : "on",
+          timeoutInSeconds: 15
+        });
+        return token ?? null;
+      },
+      onRenewalFailed: (info) => {
+        if (info.kind === "auth_required") {
+          setSessionNotice(
+            "Tu sesión requiere renovación para seguir consultando. Tus conversaciones siguen guardadas; vuelve a autenticarte cuando lo desees."
+          );
+        }
+      }
+    });
+    return () => registerTokenProvider(null);
+  }, [isAuthenticated, getAccessTokenSilently]);
+
+  // Renovación proactiva antes del vencimiento del JWT RS256 (sin logout).
+  useEffect(() => {
+    if (!isAuthenticated) {
+      return;
+    }
+    let cancelled = false;
+    let timerId: number | null = null;
+
+    const clearTimer = () => {
+      if (timerId !== null) {
+        window.clearTimeout(timerId);
+        timerId = null;
+      }
+    };
+
+    const scheduleRenewal = async () => {
+      clearTimer();
+      try {
+        const token = await getAccessToken();
+        if (cancelled || !token) {
+          return;
+        }
+        const delayMs = getNextRenewalDelayMs(token);
+        timerId = window.setTimeout(() => {
+          void (async () => {
+            await getAccessToken({ forceRefresh: true });
+            if (!cancelled) {
+              await scheduleRenewal();
+            }
+          })();
+        }, delayMs);
+        logApi("auth", "debug", "Renovación silenciosa programada", {
+          inSeconds: Math.round(delayMs / 1000),
+          jwks: getJwksUrl()
+        });
+      } catch (error) {
+        const info = normalizeTokenError(error);
+        logApi("auth", "warn", "No se pudo programar la renovación de token", { code: info.code });
+      }
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState !== "visible" || cancelled) {
+        return;
+      }
+      void (async () => {
+        const token = await getAccessToken({ forceRefresh: false });
+        if (cancelled) {
+          return;
+        }
+        const remaining = secondsUntilExpiry(token);
+        if (token && remaining !== null && remaining <= JWT_REFRESH_MARGIN_SECONDS * 2) {
+          await getAccessToken({ forceRefresh: true });
+        }
+        await scheduleRenewal();
+      })();
+    };
+
+    void scheduleRenewal();
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => {
+      cancelled = true;
+      clearTimer();
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
+  }, [isAuthenticated]);
 
   useEffect(() => {
     let active = true;
@@ -140,6 +256,7 @@ function Auth0ConnectedBridge({ children }: { children: ReactNode }) {
     isAuthenticated,
     user: mappedUser,
     error: translateAuthError(error?.message),
+    sessionNotice,
     login: () => {
       void loginWithRedirect({
         authorizationParams: {
@@ -158,6 +275,7 @@ function Auth0ConnectedBridge({ children }: { children: ReactNode }) {
       });
     },
     logout: () => {
+      registerTokenProvider(null);
       logout({
         logoutParams: {
           returnTo: window.location.origin
@@ -165,6 +283,13 @@ function Auth0ConnectedBridge({ children }: { children: ReactNode }) {
       });
     },
     enterPreviewMode: () => {
+      void loginWithRedirect({
+        authorizationParams: {
+          ui_locales: "es"
+        }
+      });
+    },
+    retrySession: () => {
       void loginWithRedirect({
         authorizationParams: {
           ui_locales: "es"
@@ -179,6 +304,11 @@ function Auth0ConnectedBridge({ children }: { children: ReactNode }) {
 function LocalPreviewBridge({ children }: { children: ReactNode }) {
   const [entered, setEntered] = useState(false);
 
+  useEffect(() => {
+    registerTokenProvider(null);
+    return () => registerTokenProvider(null);
+  }, []);
+
   const value: AppAuthState = {
     auth0Configured: false,
     isLoading: false,
@@ -192,10 +322,12 @@ function LocalPreviewBridge({ children }: { children: ReactNode }) {
         }
       : null,
     error: null,
+    sessionNotice: null,
     login: () => setEntered(true),
     signup: () => setEntered(true),
     logout: () => setEntered(false),
-    enterPreviewMode: () => setEntered(true)
+    enterPreviewMode: () => setEntered(true),
+    retrySession: () => setEntered(true)
   };
 
   return <AppAuthContext.Provider value={value}>{children}</AppAuthContext.Provider>;
@@ -212,9 +344,14 @@ export function AppAuthProvider({ children }: { children: ReactNode }) {
       clientId={AUTH0_CLIENT_ID}
       cacheLocation="memory"
       useRefreshTokens={true}
+      useRefreshTokensFallback={true}
+      leeway={60}
+      httpTimeoutInSeconds={15}
+      authorizeTimeoutInSeconds={20}
       authorizationParams={{
         redirect_uri: window.location.origin,
         ui_locales: "es",
+        scope: "openid profile email offline_access",
         ...(AUTH0_AUDIENCE ? { audience: AUTH0_AUDIENCE } : {})
       }}
     >

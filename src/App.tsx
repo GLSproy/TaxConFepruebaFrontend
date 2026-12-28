@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { startApiMonitoring } from "./api/monitoring";
 import { useAppAuth } from "./auth/AuthBridge";
 import { BrandMarkIcon } from "./components/Icons";
 import { Layout, type ActiveTab } from "./components/Layout";
@@ -14,6 +15,8 @@ export function App() {
   const canManageLibrary = user?.role === "superadmin" || user?.role === "ingesta";
   const canReviewCuration =
     user?.role === "superadmin" || user?.role === "supervisor" || user?.role === "ingesta";
+
+  useEffect(() => startApiMonitoring(), []);
 
   if (isLoading) {
     return (

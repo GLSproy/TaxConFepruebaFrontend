@@ -1,4 +1,5 @@
 import { type ReactNode, useState } from "react";
+import { useApiHealth } from "../api/monitoring";
 import { useAppAuth } from "../auth/AuthBridge";
 import {
   BrandMarkIcon,
@@ -35,8 +36,16 @@ const ROLE_LABELS = {
   contador: "Contador"
 } as const;
 
+const HEALTH_LABELS = {
+  unknown: "Asistente Tributario · Verificando",
+  healthy: "Asistente Tributario · En línea",
+  warming: "Asistente Tributario · Despertando backend",
+  down: "Asistente Tributario · Backend no disponible"
+} as const;
+
 export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
-  const { user, logout } = useAppAuth();
+  const { user, logout, sessionNotice, retrySession } = useAppAuth();
+  const apiHealth = useApiHealth();
   const { theme, toggleTheme } = useTheme();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const canManageLibrary = user?.role === "superadmin" || user?.role === "ingesta";
@@ -160,9 +169,9 @@ export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
         </div>
 
         <div className="sidebar-footer">
-          <div className="status-pill">
-            <span className="status-dot" />
-            <span>Asistente Tributario · En línea</span>
+          <div className="status-pill" role="status" aria-live="polite">
+            <span className={`status-dot ${apiHealth === "warming" ? "is-warming" : apiHealth === "down" ? "is-down" : ""}`} />
+            <span>{HEALTH_LABELS[apiHealth]}</span>
           </div>
           {user && (
             <div className="profile-box">
@@ -189,7 +198,17 @@ export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
         </div>
       </aside>
 
-      <main className="main-viewport">{children}</main>
+      <main className="main-viewport">
+        {sessionNotice && (
+          <div className="session-renewal-banner" role="alert">
+            <span>{sessionNotice}</span>
+            <button type="button" className="btn btn-primary btn-xs" onClick={retrySession}>
+              Renovar sesión
+            </button>
+          </div>
+        )}
+        {children}
+      </main>
     </div>
   );
 }
