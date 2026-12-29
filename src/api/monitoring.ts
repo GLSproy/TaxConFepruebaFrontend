@@ -41,7 +41,8 @@ interface ProbeOptions {
 const HEALTH_CANDIDATES = [API_ORIGIN ? `${API_ORIGIN}/health` : "", `${API_BASE_URL}/health`].filter(Boolean);
 const WARMUP_CANDIDATES = [`${API_BASE_URL}/consultations/warmup`, `${API_BASE_URL}/warmup`];
 
-const DEFAULT_HEALTH_OPTIONS: ProbeOptions = { timeoutMs: 5000, retries: 2, baseBackoffMs: 800 };
+// 8 s de timeout: se midió un cold-start real de ~4,8 s en <origin>/health.
+const DEFAULT_HEALTH_OPTIONS: ProbeOptions = { timeoutMs: 8000, retries: 2, baseBackoffMs: 800 };
 const DEFAULT_WARMUP_OPTIONS: ProbeOptions = { timeoutMs: 10000, retries: 2, baseBackoffMs: 1200 };
 
 const MONITOR_INTERVAL_MS = 210_000;

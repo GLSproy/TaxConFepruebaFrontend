@@ -32,7 +32,7 @@ npm run build
 - Si no hay `VITE_AUTH0_AUDIENCE`, el token es opaco y no se envía cabecera `Authorization` (salvo `VITE_API_USE_BEARER=true`).
 
 ## Monitoreo de backend (cold-start)
-- `/health` (GET): se prueba `${origin}/health` y `${VITE_API_BASE_URL}/health`, con timeout de 5 s, hasta 2 reintentos y backoff con jitter.
+- `/health` (GET): se prueba `${origin}/health` y `${VITE_API_BASE_URL}/health`, con timeout de 8 s (ajustado tras medir un cold-start de ~4,8 s), hasta 2 reintentos y backoff con jitter.
 - `/warmup` (POST): se prueba `${VITE_API_BASE_URL}/consultations/warmup` y `${VITE_API_BASE_URL}/warmup`, con timeout de 10 s, hasta 2 reintentos y dedupe de llamadas concurrentes.
 - El monitoreo arranca al cargar la app, se repite cada 3,5 min con la pestaña visible y se reactiva al volver tras inactividad; los logs usan el prefijo `[TaxConFe][health|warmup|monitor|client|auth]` y jamás imprimen tokens.
 - `vercel.json` solo contiene el rewrite SPA hacia `/index.html`; las variables de entorno se configuran en Vercel y no se versionan.

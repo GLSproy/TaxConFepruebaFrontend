@@ -83,17 +83,32 @@ function translateAuthError(rawMessage: string | undefined): string | null {
   return "No se pudo completar el acceso en este momento. Intenta iniciar sesión nuevamente.";
 }
 
+/** Normaliza cualquier rol proveniente de Auth0 o del backend a los 4 roles soportados. */
+function normalizeRole(raw: unknown): AppRole {
+  const value = String(raw ?? "").trim().toLowerCase();
+  if (["superadmin", "super_admin", "admin", "administrator"].includes(value)) {
+    return "superadmin";
+  }
+  if (["supervisor", "supervisor_general"].includes(value)) {
+    return "supervisor";
+  }
+  if (["ingesta", "ingestion", "curador", "curator"].includes(value)) {
+    return "ingesta";
+  }
+  return "contador";
+}
+
 function resolveUserRole(email: string, rawUser: Record<string, unknown>): AppRole {
   const claimRoles = rawUser["https://taxconfe.pe/roles"] ?? rawUser["roles"];
   if (Array.isArray(claimRoles)) {
-    const lowerRoles = claimRoles.map((r) => String(r).toLowerCase());
-    if (lowerRoles.includes("superadmin") || lowerRoles.includes("admin")) {
+    const roles = claimRoles.map(normalizeRole);
+    if (roles.includes("superadmin")) {
       return "superadmin";
     }
-    if (lowerRoles.includes("supervisor")) {
+    if (roles.includes("supervisor")) {
       return "supervisor";
     }
-    if (lowerRoles.includes("ingesta") || lowerRoles.includes("ingestion") || lowerRoles.includes("curador")) {
+    if (roles.includes("ingesta")) {
       return "ingesta";
     }
   }
@@ -216,7 +231,7 @@ function Auth0ConnectedBridge({ children }: { children: ReactNode }) {
     void fetchUserRole(user.email)
       .then((res) => {
         if (active) {
-          setDbRole(res.role);
+          setDbRole(normalizeRole(res.role));
         }
       })
       .catch(() => {
