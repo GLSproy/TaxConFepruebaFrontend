@@ -3004,9 +3004,183 @@ h4 {
   color: var(--accent-text);
 }
 
+/* Calendario Tributario · Sprint 1 Día 3 */
+.calendar-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+.calendar-kpi-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 16px 18px;
+}
+
+.calendar-kpi-card > span {
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.calendar-kpi-card > strong {
+  font-family: var(--font-display);
+  font-size: 30px;
+  line-height: 1.1;
+  color: var(--accent-text);
+}
+
+.calendar-kpi-card > small {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.calendar-notice {
+  margin-bottom: 16px;
+}
+
+.calendar-filter-card {
+  padding: 16px 18px;
+  margin-bottom: 16px;
+}
+
+.calendar-legend {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.calendar-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.calendar-events-card,
+.calendar-reminders-card {
+  padding: 18px 20px;
+  min-width: 0;
+}
+
+.calendar-section-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.calendar-section-header h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 15px;
+  color: var(--text-primary);
+}
+
+.calendar-section-header p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.calendar-due-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  align-items: flex-start;
+  white-space: nowrap;
+}
+
+.calendar-due-cell small {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.calendar-soon-text {
+  color: var(--amber-text) !important;
+  font-weight: 700;
+}
+
+.calendar-overdue-text {
+  color: var(--danger) !important;
+  font-weight: 700;
+}
+
+.calendar-muted-line {
+  display: block;
+  margin-top: 3px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+.calendar-reminder-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.calendar-reminder-item {
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  padding: 13px 15px;
+  background: var(--surface-alt);
+}
+
+.calendar-reminder-item.is-short-follow-up {
+  border-color: var(--amber-border);
+  background: var(--amber-soft);
+}
+
+.calendar-reminder-top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 9px;
+}
+
+.calendar-reminder-item > strong {
+  display: block;
+  font-family: var(--font-display);
+  font-size: 13.5px;
+  color: var(--text-primary);
+  line-height: 1.4;
+}
+
+.calendar-reminder-msg {
+  margin: 7px 0 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.calendar-reminder-meta {
+  margin-top: 9px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
 @media (max-width: 1100px) {
   .sources-grid-balanced {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .calendar-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .calendar-columns {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .calendar-kpi-grid {
+    grid-template-columns: 1fr;
   }
 }
 

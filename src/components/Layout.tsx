@@ -3,6 +3,7 @@ import { useApiHealth } from "../api/monitoring";
 import { useAppAuth } from "../auth/AuthBridge";
 import {
   BrandMarkIcon,
+  CalendarIcon,
   ChatIcon,
   CheckShieldIcon,
   GuideIcon,
@@ -14,7 +15,7 @@ import {
 } from "./Icons";
 import { useTheme } from "../theme/ThemeContext";
 
-export type ActiveTab = "documents" | "consultations" | "curation" | "manual";
+export type ActiveTab = "documents" | "consultations" | "curation" | "calendar" | "manual";
 
 interface LayoutProps {
   activeTab: ActiveTab;
@@ -150,6 +151,17 @@ export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
                 </div>
               </button>
             )}
+            <button
+              type="button"
+              className={`nav-item ${activeTab === "calendar" ? "active" : ""}`}
+              onClick={() => selectAndClose("calendar")}
+            >
+              <CalendarIcon size={18} className="nav-icon" />
+              <div className="nav-item-text">
+                <span>Calendario Tributario</span>
+                <span className="nav-desc">Cronograma, vencimientos y avisos 'es 4'</span>
+              </div>
+            </button>
           </nav>
 
           <p className="nav-section-label" style={{ marginTop: 20 }}>Ayuda</p>

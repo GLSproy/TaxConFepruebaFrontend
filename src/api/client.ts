@@ -36,7 +36,7 @@ function isJwksOrAuthRejection(status: number, message: string): boolean {
   return status === 401 || /jwks|unknown kid|invalid_token|token expired|invalid signature/i.test(message);
 }
 
-async function requestApi<T>(path: string, options: RequestOptions = {}): Promise<T> {
+export async function requestApi<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const url = `${API_BASE_URL}${path}`;
   const timeoutMs = options.timeoutMs ?? 15000;
   const maxRetries = options.retries ?? 0;

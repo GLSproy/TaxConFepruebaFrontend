@@ -36,3 +36,8 @@ npm run build
 - `/warmup` (POST): se prueba `${VITE_API_BASE_URL}/consultations/warmup` y `${VITE_API_BASE_URL}/warmup`, con timeout de 10 s, hasta 2 reintentos y dedupe de llamadas concurrentes.
 - El monitoreo arranca al cargar la app, se repite cada 3,5 min con la pestaña visible y se reactiva al volver tras inactividad; los logs usan el prefijo `[TaxConFe][health|warmup|monitor|client|auth]` y jamás imprimen tokens.
 - `vercel.json` solo contiene el rewrite SPA hacia `/index.html`; las variables de entorno se configuran en Vercel y no se versionan.
+
+## Calendario Tributario y migración Supabase (Día 3)
+- Migración: `supabase/migrations/20261230_calendar_reminders_ingestion.sql` crea `tax_calendar_events`, `reminders` y `ingestion_jobs` con UUID, FKs, índices, triggers de `updated_at` y RLS por tenant/rol. Ejecutar en Supabase SQL Editor o con `supabase db push` (sin credenciales en el repo).
+- El seguimiento corto se identifica con `follow_up_code = 'es 4'` (ventana de hasta 4 días antes del vencimiento); la vista `Calendario Tributario` muestra KPIs, filtros, alertas y permite marcar avisos/obligaciones mientras la API no esté conectada.
+- Mientras el backend/Supabase no exponga `/calendar/events` y `/calendar/reminders`, la vista usa datos locales de demostración (sin 404). Para conectarla, configurar `VITE_CALENDAR_API_ENABLED=true` en el entorno desplegado.

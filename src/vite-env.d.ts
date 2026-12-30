@@ -9,6 +9,8 @@ interface ImportMetaEnv {
   readonly VITE_INGESTION_EMAILS?: string;
   /** Opcional: adjuntar Bearer incluso si el token no es un JWT RS256. */
   readonly VITE_API_USE_BEARER?: string;
+  /** Activa la lectura de /calendar/events y /calendar/reminders desde la API oficial. */
+  readonly VITE_CALENDAR_API_ENABLED?: string;
 }
 
 interface ImportMeta {

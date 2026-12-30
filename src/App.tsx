@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { startApiMonitoring } from "./api/monitoring";
 import { useAppAuth } from "./auth/AuthBridge";
 import { BrandMarkIcon } from "./components/Icons";
+import { CalendarPage } from "./pages/CalendarPage";
 import { Layout, type ActiveTab } from "./components/Layout";
 import { ConsultationsPage } from "./pages/ConsultationsPage";
 import { CurationPage } from "./pages/CurationPage";
@@ -49,6 +50,7 @@ export function App() {
         />
       )}
       {resolvedTab === "curation" && <CurationPage />}
+      {resolvedTab === "calendar" && <CalendarPage />}
       {resolvedTab === "manual" && <UserManualPage />}
     </Layout>
   );
