@@ -1,5 +1,5 @@
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
-import { askTaxConsultation, submitCurationFeedback, warmupConsultationEngine } from "../api/client";
+import { askTaxConsultation, submitCurationFeedback } from "../api/client";
 import { useAppAuth } from "../auth/AuthBridge";
 import { BrandMarkIcon, CopyIcon, SendIcon } from "../components/Icons";
 import type { ConsultationResponseDto, NormativeChunkDto } from "../types/api";
@@ -199,16 +199,6 @@ export function ConsultationsPage({ onOpenLibrary }: ConsultationsPageProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const workspaceRef = useRef<HTMLDivElement | null>(null);
   const undoTimerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    void warmupConsultationEngine();
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") {
-        void warmupConsultationEngine();
-      }
-    }, 210000);
-    return () => window.clearInterval(timer);
-  }, []);
 
   useEffect(() => {
     try {

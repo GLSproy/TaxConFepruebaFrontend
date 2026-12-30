@@ -64,6 +64,10 @@ export function CurationPage() {
   }
 
   useEffect(() => {
+    setActiveQueue(isSupervisorOrAdmin ? "supervisor" : "pending");
+  }, [isSupervisorOrAdmin]);
+
+  useEffect(() => {
     void loadQueues();
   }, [isSupervisorOrAdmin]);
 

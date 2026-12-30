@@ -8,56 +8,144 @@ import type {
   ExportDatasetResponseDto,
   OfficialSyncReportDto
 } from "../types/api";
+import { getAccessToken, shouldAttachBearer } from "../auth/tokenManager";
+import {
+  API_BASE_URL,
+  backoffWithJitter,
+  delay,
+  describeFetchError,
+  fetchWithTimeout,
+  isRetryableStatus,
+  logApi,
+  parseApiError
+} from "./http";
+import { warmupApi } from "./monitoring";
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000/api/v1";
+interface RequestOptions {
+  method?: "GET" | "POST";
+  body?: BodyInit | null;
+  headers?: Record<string, string>;
+  timeoutMs?: number;
+  retries?: number;
+  baseBackoffMs?: number;
+  auth?: boolean;
+  onRetry?: (info: { attempt: number; status: number | null }) => void;
+}
 
-async function parseError(response: Response): Promise<string> {
-  try {
-    const data = await response.json();
-    if (typeof data?.detail === "string") {
-      return data.detail;
+function isJwksOrAuthRejection(status: number, message: string): boolean {
+  return status === 401 || /jwks|unknown kid|invalid_token|token expired|invalid signature/i.test(message);
+}
+
+export async function requestApi<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const url = `${API_BASE_URL}${path}`;
+  const timeoutMs = options.timeoutMs ?? 15000;
+  const maxRetries = options.retries ?? 0;
+  let retryCount = 0;
+  let authRetryUsed = false;
+
+  while (true) {
+    const token = options.auth === false ? null : await getAccessToken();
+    const headers: Record<string, string> = {
+      Accept: "application/json",
+      ...(options.headers ?? {})
+    };
+    // Solo adjuntar Bearer cuando hay un JWT RS256 (VITE_AUTH0_AUDIENCE configurada).
+    if (shouldAttachBearer(token)) {
+      headers.Authorization = `Bearer ${token}`;
     }
-  } catch {
+
+    let response: Response;
+    let timedOut = false;
+    try {
+      const result = await fetchWithTimeout(url, {
+        method: options.method ?? "GET",
+        headers,
+        body: options.body,
+        timeoutMs
+      });
+      response = result.response;
+      timedOut = result.timedOut;
+    } catch (error) {
+      const reason = describeFetchError(error);
+      if (retryCount < maxRetries) {
+        retryCount += 1;
+        const waitMs = backoffWithJitter(options.baseBackoffMs ?? 1000, retryCount - 1);
+        logApi("client", "warn", `Error de red en ${path}; reintentando en ${waitMs} ms`, {
+          attempt: retryCount,
+          reason
+        });
+        await delay(waitMs);
+        options.onRetry?.({ attempt: retryCount, status: null });
+        continue;
+      }
+      logApi("client", "error", `Fallo de red en ${path}`, { reason });
+      throw new Error(reason === "Error de red desconocido" ? "No se pudo conectar con el servidor." : reason);
+    }
+
+    if (response.ok) {
+      const text = await response.text();
+      return (text ? JSON.parse(text) : undefined) as T;
+    }
+
+    const message = await parseApiError(response);
+
+    // El backend rechazó el token o rotó las claves JWKS: renovar silenciosamente y reintentar sin logout.
+    if (
+      !authRetryUsed &&
+      shouldAttachBearer(token) &&
+      isJwksOrAuthRejection(response.status, message)
+    ) {
+      authRetryUsed = true;
+      logApi("client", "warn", `Token rechazado (${response.status}); renovando JWKS/access token sin cerrar sesión`, {
+        path
+      });
+      await getAccessToken({ forceRefresh: true });
+      continue;
+    }
+
+    if ((timedOut || isRetryableStatus(response.status)) && retryCount < maxRetries) {
+      retryCount += 1;
+      const waitMs = backoffWithJitter(options.baseBackoffMs ?? 1000, retryCount - 1);
+      logApi("client", "warn", `Backend respondiendo ${timedOut ? "timeout" : response.status} en ${path}; reintentando en ${waitMs} ms`, {
+        attempt: retryCount,
+        status: response.status
+      });
+      await delay(waitMs);
+      options.onRetry?.({ attempt: retryCount, status: response.status });
+      continue;
+    }
+
+    logApi("client", "error", `Error HTTP ${response.status} en ${path}`, { message });
+    throw new Error(message);
   }
-  return `Error HTTP ${response.status}`;
 }
 
 export async function fetchNormativeDocuments(): Promise<DocumentListItemDto[]> {
-  const response = await fetch(`${API_BASE_URL}/documents`);
-  if (!response.ok) {
-    throw new Error(await parseError(response));
-  }
-  return response.json();
+  return requestApi<DocumentListItemDto[]>("/documents", { retries: 1 });
 }
 
 export async function uploadNormativeDocument(formData: FormData): Promise<DocumentUploadResponseDto> {
-  const response = await fetch(`${API_BASE_URL}/documents/upload`, {
+  return requestApi<DocumentUploadResponseDto>("/documents/upload", {
     method: "POST",
-    body: formData
+    body: formData,
+    timeoutMs: 60000
   });
-  if (!response.ok) {
-    throw new Error(await parseError(response));
-  }
-  return response.json();
 }
 
 export async function importNormativeUrl(url: string): Promise<DocumentUploadResponseDto> {
-  const response = await fetch(`${API_BASE_URL}/documents/import-url`, {
+  return requestApi<DocumentUploadResponseDto>("/documents/import-url", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ url })
+    body: JSON.stringify({ url }),
+    timeoutMs: 45000
   });
-  if (!response.ok) {
-    throw new Error(await parseError(response));
-  }
-  return response.json();
 }
 
 export async function syncOfficialSources(
   sources?: string[],
   maxPerSource = 4
 ): Promise<OfficialSyncReportDto> {
-  const response = await fetch(`${API_BASE_URL}/documents/sync-official`, {
+  return requestApi<OfficialSyncReportDto>("/documents/sync-official", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -71,95 +159,66 @@ export async function syncOfficialSources(
         "sbs"
       ],
       max_per_source: maxPerSource
-    })
+    }),
+    timeoutMs: 90000
   });
-  if (!response.ok) {
-    throw new Error(await parseError(response));
-  }
-  return response.json();
 }
 
+/** Compatibilidad con el nombre anterior; delega en el monitor unificado de warmup. */
 export async function warmupConsultationEngine(): Promise<void> {
-  try {
-    await fetch(`${API_BASE_URL}/consultations/warmup`, { method: "POST" });
-  } catch {
-  }
+  await warmupApi({ retries: 1 });
 }
 
 export async function askTaxConsultation(payload: ConsultationRequestDto): Promise<ConsultationResponseDto> {
-  let lastError: Error | null = null;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      const response = await fetch(`${API_BASE_URL}/consultations`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload)
-      });
-      if (response.ok) {
-        return response.json();
-      }
-      const msg = await parseError(response);
-      if (attempt < 2 && response.status >= 500) {
-        lastError = new Error(msg);
-        await new Promise((resolve) => window.setTimeout(resolve, 4000));
-        continue;
-      }
-      throw new Error(msg);
-    } catch (err) {
-      lastError = err instanceof Error ? err : new Error("Error de conexión con el asistente.");
-      if (attempt < 2) {
-        await new Promise((resolve) => window.setTimeout(resolve, 4000));
-        continue;
-      }
+  return requestApi<ConsultationResponseDto>("/consultations", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+    timeoutMs: 45000,
+    retries: 2,
+    baseBackoffMs: 4000,
+    onRetry: () => {
+      // Si el backend estaba durmiendo, un warmup en paralelo acelera el despertar.
+      void warmupApi({ retries: 0 });
     }
-  }
-  throw lastError ?? new Error("No se pudo completar la consulta en este momento.");
+  });
 }
 
 export async function fetchPendingCurations(): Promise<CurationRecordDto[]> {
-  const response = await fetch(`${API_BASE_URL}/curation/pending`);
-  if (!response.ok) {
-    throw new Error(await parseError(response));
-  }
-  return response.json();
+  return requestApi<CurationRecordDto[]>("/curation/pending", { retries: 1 });
 }
 
 export async function fetchSupervisorQueue(): Promise<CurationRecordDto[]> {
-  const response = await fetch(`${API_BASE_URL}/curation/supervisor-queue`);
-  if (!response.ok) {
-    throw new Error(await parseError(response));
-  }
-  return response.json();
+  return requestApi<CurationRecordDto[]>("/curation/supervisor-queue", { retries: 1 });
 }
 
 export async function submitCurationFeedback(payload: CurationSubmissionDto): Promise<CurationRecordDto> {
-  const response = await fetch(`${API_BASE_URL}/curation/feedback`, {
+  return requestApi<CurationRecordDto>("/curation/feedback", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload)
   });
-  if (!response.ok) {
-    throw new Error(await parseError(response));
-  }
-  return response.json();
 }
 
 export async function exportTrainingDataset(batchVersion: string): Promise<ExportDatasetResponseDto> {
-  const response = await fetch(`${API_BASE_URL}/curation/export/${encodeURIComponent(batchVersion)}`, {
-    method: "POST"
-  });
-  if (!response.ok) {
-    throw new Error(await parseError(response));
-  }
-  return response.json();
+  return requestApi<ExportDatasetResponseDto>(
+    `/curation/export/${encodeURIComponent(batchVersion)}`,
+    { method: "POST", timeoutMs: 45000 }
+  );
 }
 
 export async function fetchUserRole(
   email: string
 ): Promise<{ email: string; role: "superadmin" | "supervisor" | "ingesta" | "contador" }> {
-  const response = await fetch(`${API_BASE_URL}/users/role?email=${encodeURIComponent(email)}`);
-  if (!response.ok) {
+  try {
+    return await requestApi<{ email: string; role: "superadmin" | "supervisor" | "ingesta" | "contador" }>(
+      `/users/role?email=${encodeURIComponent(email)}`,
+      { timeoutMs: 8000 }
+    );
+  } catch (error) {
+    logApi("client", "warn", "No se pudo consultar el rol en backend; se usa rol por defecto", {
+      reason: error instanceof Error ? error.message : "desconocido"
+    });
     return { email, role: "contador" };
   }
-  return response.json();
 }
