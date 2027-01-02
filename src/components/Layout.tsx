@@ -159,7 +159,7 @@ export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
               <CalendarIcon size={18} className="nav-icon" />
               <div className="nav-item-text">
                 <span>Calendario Tributario</span>
-                <span className="nav-desc">Cronograma, vencimientos y avisos 'es 4'</span>
+                <span className="nav-desc">Cronograma SUNAT, vencimientos y recordatorios</span>
               </div>
             </button>
           </nav>
